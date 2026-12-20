@@ -134,7 +134,7 @@ void main() {
   if (uColour == 0) colour = headingColour(attr.z);
   else if (uColour == 1) colour = altitudeColour((p.z - 300.0) / (uZmax - 1300.0));
   else if (uColour == 2) colour = climbColour(attr.x / 6.0 + 0.5);
-  else if (uColour == 3) colour = attr.y < 0.0 ? vec3(0.6) : timeColour((attr.y - 9.0) / 10.0);
+  else if (uColour == 3) colour = timeColour((attr.y - 9.0) / 10.0);
   else {
     vec3 uvw = vec3((p.xy + uHalf) / uGridSize.xy, p.z / uGridSize.z);
     colour = densityColour(texture(uDensity, uvw).r * 255.0 / uDensityMax);

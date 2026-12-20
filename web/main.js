@@ -293,10 +293,6 @@ async function main() {
   buildSliders(apply);
   apply();
 
-  for (const radio of document.querySelectorAll('input[name=mode]')) {
-    radio.addEventListener('change', () => { if (radio.checked) { sim.mode = radio.value; sim.reset(); } });
-    if (params.get('mode') === radio.value) { radio.checked = true; sim.mode = radio.value; }
-  }
   if (params.has('colour')) $('colour').value = params.get('colour');
   if (params.get('spirals') === '0') { $('spirals').checked = false; sim.spirals = false; }
   // ?view=x,y,z,distance,azimuth,elevation: target in km (east, north, up), distance in km, angles in degrees

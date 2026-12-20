@@ -1,5 +1,5 @@
 //! Prepares the data of the flying_stream viewer for one region: the legs of the Volight flights
-//! crossing it, their density and flow on a grid of voxels, the relief, the lakes and the names.
+//! crossing it, their density on a grid of voxels, the relief, the lakes and the names.
 //! The files are described in the README.
 
 mod frame;
@@ -17,7 +17,6 @@ use rayon::prelude::*;
 use serde::Serialize;
 
 use frame::{Frame, Grid, RegionDef};
-use grid::{Accumulator, FlightCells};
 use legs::Leg;
 
 #[derive(Parser, Debug)]
@@ -43,7 +42,7 @@ struct Args {
     #[arg(long, default_value = "data")]
     out: PathBuf,
     /// Largest number of flights whose legs are given to the viewer (random sample, 0: all).
-    /// The density and the flow always use every flight.
+    /// The density always uses every flight.
     #[arg(long, default_value_t = 8000)]
     max_flights: usize,
     /// Seed of the sample.
@@ -58,9 +57,6 @@ struct Args {
     /// Step of the relief raster, m.
     #[arg(long, default_value_t = 100.0)]
     terrain_cell: f64,
-    /// A (voxel, sector) of the flow is kept when at least this many flights went through it.
-    #[arg(long, default_value_t = 2)]
-    min_flights: u32,
     /// Number of summits named in the scene.
     #[arg(long, default_value_t = 60)]
     peaks: usize,
@@ -94,10 +90,6 @@ struct GridMeta {
     nx: usize,
     ny: usize,
     nz: usize,
-    sectors: usize,
-    flow_entries: usize,
-    v_unit: f64,
-    vz_unit: f64,
 }
 
 #[derive(Serialize)]
@@ -120,13 +112,13 @@ fn vlt_files(dir: &Path, out: &mut Vec<PathBuf>) -> Result<()> {
     Ok(())
 }
 
-/// Legs and grid cells of one file; `None` when it does not decode or does not cross the region.
+/// Legs and voxels of one file; `None` when it does not decode or does not cross the region.
 fn one_flight(
     path: &Path,
     frame: &Frame,
     grid: &Grid,
     bbox: [f64; 4],
-) -> Option<(Vec<Leg>, FlightCells)> {
+) -> Option<(Vec<Leg>, Vec<u32>)> {
     let flight = volight_core::decode_flight(&fs::read(path).ok()?).ok()?;
     let lat = volight_core::geo::from_igc_units(flight.lat0);
     let lon = volight_core::geo::from_igc_units(flight.lon0);
@@ -140,7 +132,7 @@ fn one_flight(
     }
     let mut out = Vec::with_capacity(raw.len());
     legs::quantise(&raw, flight.t0 as f64, frame.lon0, &mut out);
-    Some((out, grid::flight_cells(&raw, grid)))
+    Some((out, grid::flight_voxels(&raw, grid)))
 }
 
 /// Indices of `k` items out of `n`, in increasing order (partial Fisher-Yates, xorshift64*).
@@ -206,15 +198,17 @@ fn main() -> Result<()> {
     files.sort();
     eprintln!("{}: {} files", args.vlt.display(), files.len());
 
-    let mut acc = Accumulator::new(&grid);
+    let mut density = vec![0u32; grid.len()];
     let mut flights: Vec<Vec<Leg>> = Vec::new();
     for chunk in files.chunks(8192) {
         let done: Vec<_> = chunk
             .par_iter()
             .filter_map(|p| one_flight(p, &frame, &grid, def.bbox))
             .collect();
-        for (legs, cells) in done {
-            acc.add(&cells);
+        for (legs, voxels) in done {
+            for v in voxels {
+                density[v as usize] += 1;
+            }
             flights.push(legs);
         }
     }
@@ -232,9 +226,7 @@ fn main() -> Result<()> {
     );
 
     write(&dir, "legs.bin", &legs::to_bytes(&legs))?;
-    write(&dir, "density.bin", &acc.density_bytes())?;
-    let (flow, flow_entries) = acc.flow_bytes(args.min_flights);
-    write(&dir, "flow.bin", &flow)?;
+    write(&dir, "density.bin", &grid::density_bytes(&density))?;
 
     let mut terrain = None;
     let mut labels = 0;
@@ -290,10 +282,6 @@ fn main() -> Result<()> {
             nx: grid.nx,
             ny: grid.ny,
             nz: grid.nz,
-            sectors: grid::SECTORS,
-            flow_entries,
-            v_unit: grid::V_UNIT,
-            vz_unit: grid::VZ_UNIT,
         },
         terrain,
         labels,

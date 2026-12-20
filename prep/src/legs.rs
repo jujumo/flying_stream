@@ -57,10 +57,6 @@ pub struct RawLeg {
 }
 
 impl RawLeg {
-    pub fn is_spiral(&self) -> bool {
-        self.turns != 0.0
-    }
-
     fn is_sane(&self) -> bool {
         let h = (self.b[0] - self.a[0]).hypot(self.b[1] - self.a[1]);
         self.dt > 0.0
