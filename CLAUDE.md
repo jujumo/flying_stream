@@ -15,5 +15,5 @@ Conventions: documents, code and comments in English; commit messages in French;
 Claude or Anthropic in commits. The binary layouts in README.md § Data files are the contract between
 `prep` and `web`: change both sides and the README together.
 
-Inputs come from the outputs of `flying_corpus` and `flying_corpus_private` (Volight and IGCZ corpora,
-DEM tiles, OSM layers): never fetch data from here.
+Inputs: third-party Volight and IGCZ corpora (paths in the git-ignored `.env`), and the outputs of
+`flying_corpus` (DEM tiles, OSM layers): never fetch data from here.

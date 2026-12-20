@@ -4,6 +4,8 @@ A 3D viewer of a whole corpus of paragliding flights at once: particles with a s
 the flights, the way [windy.com](https://www.windy.com/) draws the wind, but in 3D over the relief,
 so that the air corridors and the way they cross show up.
 
+![flying_stream over the northern Alps](doc/stream.gif)
+
 The flights are [Volight](https://github.com/jujumo/volight) files (`.vlt`): a flight is a sequence
 of legs, straight segments and thermalling spirals, which is exactly what a particle needs to follow.
 
@@ -20,12 +22,14 @@ make up              # http://<host>:8090, on every network interface
 ```
 
 `make prep` reads four directories, given by environment variables (defaults in `compose.yaml`,
-relative to this repository):
+relative to this repository). The flight corpora come from a third party and are not distributed
+here: put their paths in a local `.env` file (git-ignored, read by `docker compose`), for example
+`VLT_DIR=/path/to/volight`.
 
 | Variable | Default | Content |
 |---|---|---|
-| `VLT_DIR` | `../flying_corpus_private/corpus/volight` | Volight flights, `<year>/<id>.vlt` |
-| `IGCZ_DIR` | `../flying_corpus_private/corpus/igcz` | the same flights as lossless IGCZ files, `<year>/<id>.igcz` (for the comparison of sources) |
+| `VLT_DIR` | `../third_party/volight` | third-party Volight flights, `<year>/<id>.vlt` |
+| `IGCZ_DIR` | `../third_party/igcz` | the same flights as lossless IGCZ files, `<year>/<id>.igcz` (for the comparison of sources) |
 | `DEM_DIR` | `../flying_corpus/corpus/copernicus_dem/tiles` | Copernicus DEM tiles (`flying_corpus fetch copernicus_dem`) |
 | `OSM_DIR` | `../flying_corpus/corpus/osm/pois` | `lakes.geojson`, `places.geojson`, `peaks.geojson` (`flying_corpus fetch osm`) |
 
