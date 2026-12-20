@@ -16,8 +16,8 @@ const settings = {
   lifetime: 1,
   trail: 0.2,
   width: 0.5,
-  opacity: 0.4,
-  damping: 0,
+  opacity: 0.7,
+  damping: 0.1,
   exaggeration: 1,
   brightness: 1,
 };
