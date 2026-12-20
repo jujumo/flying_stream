@@ -19,6 +19,19 @@ function upperBound(a, v, lo, hi) {
   return lo;
 }
 
+// atan2 within 0.01 rad (the heading only chooses a colour); much cheaper than Math.atan2, which
+// counts when a particle enters a new leg at almost every step (legs of one second).
+function fastAtan2(y, x) {
+  const ax = Math.abs(x), ay = Math.abs(y);
+  const hi = ax > ay ? ax : ay;
+  if (hi === 0) return 0;
+  const q = (ax > ay ? ay : ax) / hi, q2 = q * q;
+  let a = q * (0.9998660 + q2 * (-0.3302995 + q2 * (0.1801410 + q2 * (-0.0851330 + q2 * 0.0208351))));
+  if (ay > ax) a = Math.PI / 2 - a;
+  if (x < 0) a = Math.PI - a;
+  return y < 0 ? -a : a;
+}
+
 // Draws an index at random with a probability proportional to its weight. `cum` is the running
 // sum of the weights; a table of BUCKETS entry points keeps the search inside a few cache lines.
 const BUCKETS = 1 << 16;
@@ -72,12 +85,19 @@ export class Particles {
     // solar time, heading), so that the hot loop does not jump around the list of legs
     this.cache = new Float32Array(m * 12);
 
+    this.setLegs(data.legs);
+  }
+
+  // Follow another list of legs; every particle is born again.
+  setLegs(legs) {
+    this.data.legs = legs;
     // cumulative duration of the legs, to draw one at random
-    const { legs } = data;
     const cumLegs = new Float64Array(legs.n);
     let sum = 0;
     for (let i = 0; i < legs.n; i++) { sum += legs.i16[12 * i + 8]; cumLegs[i] = sum; }
     this.legSampler = new Sampler(cumLegs);
+    this.meanDt = sum / Math.max(legs.n, 1); // mean duration of a leg, s
+    this.reset();
   }
 
   // Forget every particle: they are all born again at the next step.
@@ -99,12 +119,12 @@ export class Particles {
     c[o + 2] = i16[h + 4]; c[o + 3] = i16[h + 5]; c[o + 4] = i16[h + 6]; c[o + 5] = i16[h + 7];
     c[o + 6] = i16[h + 8]; c[o + 7] = i16[h + 9];
     c[o + 8] = u8[24 * i + 20]; c[o + 9] = u8[24 * i + 21] * (TAU / 256); c[o + 10] = u8[24 * i + 22] / 6;
-    c[o + 11] = Math.atan2(c[o + 4], c[o + 3]);
+    c[o + 11] = fastAtan2(c[o + 4], c[o + 3]);
   }
 
   step(dt) {
     const { legs } = this.data;
-    const u8 = legs.u8, cache = this.cache, spirals = this.spirals;
+    const u8 = legs.u8, i16 = legs.i16, cache = this.cache, spirals = this.spirals;
     const dtf = dt * this.speed;
     // the head of the trail is rewritten at every step; a new point starts every trail / K seconds
     this.clock += dt;
@@ -118,7 +138,19 @@ export class Particles {
     const { age, life, ticks, leg, tl } = this;
     let born = 0;
 
+    // Legs of one second (IGC fixes) send almost every particle to a new leg at every step, in a
+    // list far larger than the processor cache. Reading the next legs of a block of particles
+    // first, in a loop without dependencies, lets these memory accesses overlap.
+    const ahead = Math.round(dtf / this.meanDt); // 0 with long legs: nothing to read ahead
+    let touched = 0;
     for (let p = 0; p < n; p++) {
+      if ((p & 63) === 0 && ahead > 0 && ahead < 64) {
+        const end = Math.min(p + 64, n);
+        for (let q = p; q < end; q++) {
+          const j = Math.min(leg[q] + ahead, nLegs - 1);
+          touched += u8[24 * j] + u8[24 * j + 23];
+        }
+      }
       let fresh = false;
       age[p] += dt;
       if (age[p] >= life[p]) {
@@ -132,18 +164,25 @@ export class Particles {
       let x, y, z, heading;
       const o = 12 * p;
       let t = tl[p] + (fresh ? 0 : dtf);
-      for (let guard = 0; t >= cache[o + 6]; guard++) {
-        t -= cache[o + 6];
-        const i = leg[p] + 1;
-        if (i >= nLegs || (u8[24 * i + 23] & FLAG_CHAIN_START) || guard > 64) {
+      if (t >= cache[o + 6]) {
+        // walk the legs reading only their duration, and copy the one the particle ends in
+        let i = leg[p], d = cache[o + 6], guard = 0;
+        for (;;) {
+          t -= d;
+          i++;
+          if (i >= nLegs || (u8[24 * i + 23] & FLAG_CHAIN_START) || guard++ > 256) { i = -1; break; }
+          d = i16[12 * i + 8];
+          if (t < d) break;
+        }
+        if (i < 0) {
           // end of the flight, or of its part inside the region: born again elsewhere
           age[p] = 0;
           this.spawnFlight(p);
           t = tl[p];
           fresh = true;
-          break;
+        } else {
+          this.enterLeg(p, i);
         }
-        this.enterLeg(p, i);
       }
       tl[p] = t;
       const dti = cache[o + 6], u = t / dti, turns = cache[o + 7];
@@ -162,6 +201,7 @@ export class Particles {
       hist[h] = x; hist[h + 1] = y; hist[h + 2] = z; hist[h + 3] = ticks[p];
       attr[q] = vz; attr[q + 1] = tod; attr[q + 2] = heading; attr[q + 3] = age[p] / life[p];
     }
+    this.touched = touched; // keeps the reads above alive
     return born;
   }
 }

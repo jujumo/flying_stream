@@ -19,12 +19,13 @@ make prep            # data/alpes_nord/ from the corpus, about 25 s
 make up              # http://<host>:8090, on every network interface
 ```
 
-`make prep` reads three directories, given by environment variables (defaults in `compose.yaml`,
+`make prep` reads four directories, given by environment variables (defaults in `compose.yaml`,
 relative to this repository):
 
 | Variable | Default | Content |
 |---|---|---|
 | `VLT_DIR` | `../flying_corpus_private/corpus/volight` | Volight flights, `<year>/<id>.vlt` |
+| `IGCZ_DIR` | `../flying_corpus_private/corpus/igcz` | the same flights as lossless IGCZ files, `<year>/<id>.igcz` (for the comparison of sources) |
 | `DEM_DIR` | `../flying_corpus/corpus/copernicus_dem/tiles` | Copernicus DEM tiles (`flying_corpus fetch copernicus_dem`) |
 | `OSM_DIR` | `../flying_corpus/corpus/osm/pois` | `lakes.geojson`, `places.geojson`, `peaks.geojson` (`flying_corpus fetch osm`) |
 
@@ -38,14 +39,19 @@ Other regions go in `regions.toml` (`make prep REGION=<name>`); options of the t
   and dies after its lifetime or at the end of the flight. With *spirals in thermals* it circles
   around the centre of the spiral legs with their radius and number of turns; without, it climbs
   straight along the drifting centre.
+- **Source**: the legs the particles follow. *Volight* is the whole sample; *IGC fixes* joins the
+  original fixes of a smaller sample of flights, decoded from their IGCZ files, by straight legs;
+  *Volight, flights of the IGC sample* shows the same flights over the same moments, to see what
+  the Volight legs change (the spirals box has no effect on IGC fixes, which already circle). The
+  first choice of a source downloads its file (about 200 MB for the IGC fixes).
 - **Colour**: heading, altitude, vertical speed, local solar time, number of
   flights in the neighbourhood (flights through the voxel, out of every flight of the region).
 - **Settings**: number of particles, speed (flight seconds per second), lifetime, trail length and
   width, opacity, vertical exaggeration, relief brightness.
 - Mouse: left drag turns, right drag pans, wheel zooms towards the pointer.
 
-Every setting can be given in the address, as well as the region, the colour and the view:
-`?region=alpes_nord&colour=2&spirals=0&particles=50000&speed=100&view=-2,24,1.5,22,20,25`
+Every setting can be given in the address, as well as the region, the source, the colour and the view:
+`?region=alpes_nord&source=igc&colour=2&spirals=0&particles=50000&speed=100&view=-2,24,1.5,22,20,25`
 (`view`: target east, north, up in km from the centre of the region, distance in km, azimuth and
 elevation in degrees).
 
@@ -57,7 +63,8 @@ Volight): `x` east and `y` north in metres from the centre, `z` the altitude in 
 little-endian.
 
 - `meta.json`: bounding box, origin, half extents `hw`, `hh` and top `zmax` of the scene, number of
-  flights and legs, sizes of the grid and of the relief raster.
+  flights and legs, sizes of the grid and of the relief raster, and `sources`: the lists of legs
+  (`id`, `title`, `file`, `flights`, `legs`), `legs.bin` first.
 - `legs.bin`: 24 bytes per leg: `x, y` (`i32`), `z, dx, dy, dz, dt, turns` (`i16`: start altitude,
   displacement in metres, duration in seconds, quarter turns, positive to the left), `radius` (m),
   `theta` (angle of the glider around the centre at the start of the leg, 1/256 turn from east,
@@ -65,6 +72,11 @@ little-endian.
   does not continue the previous one). Only the legs inside the scene are kept; RAW elements become
   short segments. The legs of a random sample of the flights (`--max-flights`, 8000 by default:
   about 90 MB) are written; the grid below uses every flight.
+- `legs_igc.bin`, `legs_volight_sample.bin` (only with `--igcz`): same layout, for a random sample
+  of the flights of `legs.bin` (`--igc-flights`, 1000 by default). The first one joins the valid
+  fixes of the IGC file (decoded from IGCZ, at least `--igc-step` seconds apart, 1 by default) by
+  straight legs, keeping only the moments covered by the Volight legs of the flight (no ground, no
+  gap); the second one holds the Volight legs of the same flights.
 - `density.bin`: one byte per voxel (`(iz * ny + iy) * nx + ix`), `round(16 · log2(1 + flights))`.
 - `terrain.bin`: elevation raster, `i16` metres, `w · h` nodes from the south-west corner, row by row.
 - `water.bin`: one byte per node of the same raster, 255 inside a lake.

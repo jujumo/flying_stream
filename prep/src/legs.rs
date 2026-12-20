@@ -3,6 +3,7 @@
 use std::f64::consts::PI;
 
 use volight_core::geo::{from_igc_units, Projection};
+use volight_core::igc::Track;
 use volight_core::model::{Piece, Timeline};
 use volight_core::Flight;
 
@@ -15,6 +16,9 @@ const SPEED_MAX: f64 = 45.0;
 const VZ_MAX: f64 = 15.0;
 /// Shortest step kept inside a RAW element, s.
 const RAW_STEP: f64 = 4.0;
+
+/// Two fixes further apart than this are not joined, s.
+const FIX_GAP: f64 = 30.0;
 
 pub const FLAG_CHAIN_START: u8 = 1;
 
@@ -141,6 +145,75 @@ pub fn flight_legs(flight: &Flight, frame: &Frame) -> Vec<RawLeg> {
     out
 }
 
+/// Time spans covered by `legs`, merged, in increasing order.
+pub fn spans(legs: &[RawLeg]) -> Vec<(f64, f64)> {
+    let mut out: Vec<(f64, f64)> = Vec::new();
+    for g in legs {
+        match out.last_mut() {
+            Some(last) if g.ta <= last.1 + 0.5 => last.1 = last.1.max(g.ta + g.dt),
+            _ => out.push((g.ta, g.ta + g.dt)),
+        }
+    }
+    out
+}
+
+/// The fixes of an IGC track as straight legs in the frame of the region: one leg between two
+/// valid fixes at least `step` seconds apart. Times are counted from `t0` (seconds since midnight
+/// UTC of the date of the track). Only the legs whose middle is inside one of `spans` are kept, so
+/// that the track covers the same moments as the Volight legs of the same flight.
+pub fn igc_legs(
+    track: &Track,
+    frame: &Frame,
+    t0: f64,
+    spans: &[(f64, f64)],
+    step: f64,
+) -> Vec<RawLeg> {
+    let gnss = track.alt_gnss.iter().any(|&z| z != 0);
+    let alt = if gnss {
+        &track.alt_gnss
+    } else {
+        &track.alt_baro
+    };
+    let mut out = Vec::new();
+    let mut prev: Option<(f64, [f64; 3])> = None;
+    let mut s = 0;
+    for (i, &z) in alt.iter().enumerate() {
+        if !track.valid[i] {
+            continue;
+        }
+        let t = track.t[i] as f64 - t0;
+        let Some((tp, a)) = prev else {
+            let (x, y) = frame.proj.forward(track.lat[i], track.lon[i]);
+            prev = Some((t, [x, y, z as f64]));
+            continue;
+        };
+        if t - tp < step.max(0.5) {
+            continue;
+        }
+        let (x, y) = frame.proj.forward(track.lat[i], track.lon[i]);
+        let b = [x, y, z as f64];
+        prev = Some((t, b));
+        let mid = (tp + t) / 2.0;
+        while s < spans.len() && spans[s].1 < mid {
+            s += 1;
+        }
+        if t - tp > FIX_GAP || s == spans.len() || spans[s].0 > mid {
+            continue;
+        }
+        out.push(RawLeg {
+            a,
+            b,
+            ta: tp,
+            dt: t - tp,
+            turns: 0.0,
+            radius: 0.0,
+            theta: 0.0,
+        });
+    }
+    out.retain(|g| g.is_sane() && frame.contains(g.a) && frame.contains(g.b));
+    out
+}
+
 /// Local solar time at longitude `lon`, `t` seconds after midnight UTC, in units of 10 minutes.
 pub fn solar_tod(t: f64, lon: f64) -> u8 {
     let h = (t / 3600.0 + lon / 15.0).rem_euclid(24.0);
@@ -240,6 +313,42 @@ mod tests {
         assert_eq!((out[0].dx, out[0].dz, out[0].dt), (100, -10, 10));
         assert_eq!((out[1].x, out[1].dy), (100, 50));
         assert_eq!(out[0].tod, 13 * 6);
+    }
+
+    #[test]
+    fn igc_fixes_follow_the_spans() {
+        use crate::frame::RegionDef;
+        let frame = Frame::new(&RegionDef {
+            title: None,
+            bbox: [5.0, 45.0, 6.0, 46.0],
+            zmax: Some(5000.0),
+        });
+        let n = 100;
+        let track = Track {
+            date: volight_core::date::Date::new(2024, 7, 1).unwrap(),
+            t: (0..n).map(|i| 40_000 + i).collect(),
+            lat: (0..n).map(|i| 45.5 + i as f64 * 1e-4).collect(),
+            lon: vec![5.5; n as usize],
+            alt_baro: vec![0; n as usize],
+            alt_gnss: (0..n).map(|i| 1500 + i).collect(),
+            valid: (0..n).map(|i| i != 25).collect(),
+            meta: Default::default(),
+            src_hash: [0; 8],
+        };
+        // flight starts at 40 010 s; Volight covers 0 to 20 s and 50 to 60 s of it
+        let sp = spans(&[
+            seg([0.0; 3], [0.0; 3], 0.0, 12.0),
+            seg([0.0; 3], [0.0; 3], 12.0, 8.0),
+            seg([0.0; 3], [0.0; 3], 50.0, 10.0),
+        ]);
+        assert_eq!(sp, vec![(0.0, 20.0), (50.0, 60.0)]);
+        let legs = igc_legs(&track, &frame, 40_010.0, &sp, 1.0);
+        assert_eq!(legs.len(), 29); // 18 legs of one second and one of 2 s (invalid fix), then 10
+        assert!(legs.iter().all(|g| g.ta >= 0.0 && g.ta + g.dt <= 60.0));
+        assert_eq!(legs.iter().map(|g| g.dt).sum::<f64>(), 30.0);
+        assert!((legs[0].b[1] - legs[0].a[1] - 11.1).abs() < 0.2);
+        assert_eq!(legs[0].b[2] - legs[0].a[2], 1.0);
+        assert_eq!(igc_legs(&track, &frame, 40_010.0, &sp, 5.0).len(), 6);
     }
 
     #[test]

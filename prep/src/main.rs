@@ -1,5 +1,5 @@
 //! Prepares the data of the flying_stream viewer for one region: the legs of the Volight flights
-//! crossing it, their density on a grid of voxels, the relief, the lakes and the names.
+//! crossing it (and, to compare, the original fixes of a sample of them, read from IGCZ files), their density on a grid of voxels, the relief, the lakes and the names.
 //! The files are described in the README.
 
 mod frame;
@@ -45,6 +45,17 @@ struct Args {
     /// The density always uses every flight.
     #[arg(long, default_value_t = 8000)]
     max_flights: usize,
+    /// Corpus of IGCZ files of the same flights: `<dir>/<year>/<id>.igcz`, laid out as the Volight
+    /// corpus. When given, a sample of the flights is also written from their original fixes, to
+    /// compare both sources in the viewer.
+    #[arg(long)]
+    igcz: Option<PathBuf>,
+    /// Number of flights of the comparison (random sample of the flights kept, 0: all).
+    #[arg(long, default_value_t = 1000)]
+    igc_flights: usize,
+    /// Shortest step between two fixes kept from an IGC track, s.
+    #[arg(long, default_value_t = 1.0)]
+    igc_step: f64,
     /// Seed of the sample.
     #[arg(long, default_value_t = 1)]
     seed: u64,
@@ -78,9 +89,20 @@ struct Meta {
     flights_in_region: usize,
     flights: usize,
     legs: usize,
+    /// Lists of legs the viewer can show; the first one is `legs.bin`, described above.
+    sources: Vec<Source>,
     grid: GridMeta,
     terrain: Option<TerrainMeta>,
     labels: usize,
+}
+
+#[derive(Serialize)]
+struct Source {
+    id: &'static str,
+    title: String,
+    file: &'static str,
+    flights: usize,
+    legs: usize,
 }
 
 #[derive(Serialize)]
@@ -133,6 +155,19 @@ fn one_flight(
     let mut out = Vec::with_capacity(raw.len());
     legs::quantise(&raw, flight.t0 as f64, frame.lon0, &mut out);
     Some((out, grid::flight_voxels(&raw, grid)))
+}
+
+/// Legs of one flight from both sources, for the comparison: Volight, then the fixes of the IGC
+/// file over the same moments. `None` when the IGCZ file is missing or does not decode.
+fn both_sources(vlt: &Path, igcz: &Path, frame: &Frame, step: f64) -> Option<(Vec<Leg>, Vec<Leg>)> {
+    let flight = volight_core::decode_flight(&fs::read(vlt).ok()?).ok()?;
+    let raw = legs::flight_legs(&flight, frame);
+    let track = volight_core::igc::parse_igc(&igcz::decode(&fs::read(igcz).ok()?).ok()?);
+    let fixes = legs::igc_legs(&track, frame, flight.t0 as f64, &legs::spans(&raw), step);
+    let (mut a, mut b) = (Vec::new(), Vec::new());
+    legs::quantise(&raw, flight.t0 as f64, frame.lon0, &mut a);
+    legs::quantise(&fixes, flight.t0 as f64, frame.lon0, &mut b);
+    Some((a, b))
 }
 
 /// Indices of `k` items out of `n`, in increasing order (partial Fisher-Yates, xorshift64*).
@@ -199,24 +234,24 @@ fn main() -> Result<()> {
     eprintln!("{}: {} files", args.vlt.display(), files.len());
 
     let mut density = vec![0u32; grid.len()];
-    let mut flights: Vec<Vec<Leg>> = Vec::new();
+    let mut flights: Vec<(&Path, Vec<Leg>)> = Vec::new();
     for chunk in files.chunks(8192) {
         let done: Vec<_> = chunk
             .par_iter()
-            .filter_map(|p| one_flight(p, &frame, &grid, def.bbox))
+            .filter_map(|p| Some((p.as_path(), one_flight(p, &frame, &grid, def.bbox)?)))
             .collect();
-        for (legs, voxels) in done {
+        for (path, (legs, voxels)) in done {
             for v in voxels {
                 density[v as usize] += 1;
             }
-            flights.push(legs);
+            flights.push((path, legs));
         }
     }
     let in_region = flights.len();
     let kept = sample(in_region, args.max_flights, args.seed);
     let legs: Vec<Leg> = kept
         .iter()
-        .flat_map(|&i| flights[i].iter().copied())
+        .flat_map(|&i| flights[i].1.iter().copied())
         .collect();
     eprintln!(
         "{in_region} flights cross the region, {} kept, {} legs ({:.1} s)",
@@ -227,6 +262,64 @@ fn main() -> Result<()> {
 
     write(&dir, "legs.bin", &legs::to_bytes(&legs))?;
     write(&dir, "density.bin", &grid::density_bytes(&density))?;
+    let mut sources = vec![Source {
+        id: "volight",
+        title: "Volight".into(),
+        file: "legs.bin",
+        flights: kept.len(),
+        legs: legs.len(),
+    }];
+    drop(legs);
+
+    if let Some(igcz_dir) = &args.igcz {
+        let sub = sample(kept.len(), args.igc_flights, args.seed.wrapping_add(1));
+        let done: Vec<_> = sub
+            .par_iter()
+            .filter_map(|&k| {
+                let vlt = flights[kept[k]].0;
+                let igcz = igcz_dir
+                    .join(vlt.strip_prefix(&args.vlt).ok()?)
+                    .with_extension("igcz");
+                both_sources(vlt, &igcz, &frame, args.igc_step)
+            })
+            .collect();
+        let n = done.len();
+        let (mut a, mut b) = (Vec::new(), Vec::new());
+        for (x, y) in done {
+            a.extend(x);
+            b.extend(y);
+        }
+        let hours = |l: &[Leg]| l.iter().map(|g| g.dt as f64).sum::<f64>() / 3600.0;
+        eprintln!(
+            "comparison: {n} flights of {} read from {}; Volight {} legs, {:.0} h; IGC {} legs, {:.0} h",
+            sub.len(),
+            igcz_dir.display(),
+            a.len(),
+            hours(&a),
+            b.len(),
+            hours(&b)
+        );
+        write(&dir, "legs_volight_sample.bin", &legs::to_bytes(&a))?;
+        write(&dir, "legs_igc.bin", &legs::to_bytes(&b))?;
+        sources.push(Source {
+            id: "volight_sample",
+            title: "Volight, flights of the IGC sample".into(),
+            file: "legs_volight_sample.bin",
+            flights: n,
+            legs: a.len(),
+        });
+        sources.push(Source {
+            id: "igc",
+            title: "IGC fixes (from IGCZ)".into(),
+            file: "legs_igc.bin",
+            flights: n,
+            legs: b.len(),
+        });
+    } else {
+        for name in ["legs_volight_sample.bin", "legs_igc.bin"] {
+            let _ = fs::remove_file(dir.join(name));
+        }
+    }
 
     let mut terrain = None;
     let mut labels = 0;
@@ -274,8 +367,9 @@ fn main() -> Result<()> {
         hh: frame.hh,
         zmax: frame.zmax,
         flights_in_region: in_region,
-        flights: kept.len(),
-        legs: legs.len(),
+        flights: sources[0].flights,
+        legs: sources[0].legs,
+        sources,
         grid: GridMeta {
             cell: grid.cell,
             cell_z: grid.cell_z,

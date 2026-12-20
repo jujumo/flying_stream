@@ -4,7 +4,8 @@ flying_stream: 3D viewer of a corpus of Volight flights as particles (README.md)
 
 - `prep/`: Rust, `flying-stream-prep`; modules `frame` (region frame, voxel grid), `legs` (legs of a
   flight in the frame, `legs.bin`), `grid` (density), `terrain` (DEM, lakes, names).
-  `volight-core` is a git dependency pinned to a revision.
+  `volight-core` and `igcz` (decoding of the IGCZ files, for the comparison of sources) are git
+  dependencies pinned to a revision.
 - `web/`: static page, no build step. `sim.js` (CPU simulation, also runs in Node), `shaders.js`,
   `main.js` (scene, settings), `data.js` (file loading), `vendor/` (three.js r170).
 - `data/`: output of `prep`, git-ignored. `regions.toml`: the regions.
@@ -14,5 +15,5 @@ Conventions: documents, code and comments in English; commit messages in French;
 Claude or Anthropic in commits. The binary layouts in README.md § Data files are the contract between
 `prep` and `web`: change both sides and the README together.
 
-Inputs come from the outputs of `flying_corpus` and `flying_corpus_private` (Volight corpus, DEM
-tiles, OSM layers): never fetch data from here.
+Inputs come from the outputs of `flying_corpus` and `flying_corpus_private` (Volight and IGCZ corpora,
+DEM tiles, OSM layers): never fetch data from here.

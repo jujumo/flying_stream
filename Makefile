@@ -5,8 +5,8 @@ export UID_GID := $(shell id -u):$(shell id -g)
 
 .PHONY: prep up down logs test
 
-# Prepare data/$(REGION)/ from the Volight corpus, the DEM tiles and the OSM layers
-# (VLT_DIR, DEM_DIR, OSM_DIR; see compose.yaml). Example: make prep PREP_ARGS="--max-flights 20000"
+# Prepare data/$(REGION)/ from the Volight and IGCZ corpora, the DEM tiles and the OSM layers
+# (VLT_DIR, IGCZ_DIR, DEM_DIR, OSM_DIR; see compose.yaml). Example: make prep PREP_ARGS="--max-flights 20000"
 prep:
 	mkdir -p data
 	docker compose --profile tools run --rm --build prep --region $(REGION) $(PREP_ARGS)

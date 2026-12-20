@@ -1,11 +1,12 @@
 [package]
 name = "flying-stream-prep"
-description = "Prepares the data of the flying_stream viewer from a corpus of Volight flights"
+description = "Prepares the data of the flying_stream viewer from a corpus of Volight flights (and of IGCZ files, to compare)"
 version = "0.1.0"
 edition = "2021"
 
 [dependencies]
 anyhow = "1"
+igcz = { git = "https://github.com/jujumo/igcz", rev = "b66f7e308898e1fc08a10e377711cc3db87a14f3", default-features = false }
 clap = { version = "4", features = ["derive"] }
 rayon = "1"
 serde = { version = "1", features = ["derive"] }

@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { OrbitControls } from './vendor/OrbitControls.js';
-import { loadRegion } from './data.js';
+import { loadLegs, loadRegion } from './data.js';
 import { Particles } from './sim.js';
 import { terrainVertex, terrainFragment, trailVertex, trailFragment } from './shaders.js';
 
@@ -249,7 +249,7 @@ async function main() {
     region = list[0];
   }
   $('region').textContent = region;
-  const data = await loadRegion(`data/${region}`, status);
+  const data = await loadRegion(`data/${region}`, params.get('source'), status);
   console.info('data loaded');
   const meta = data.meta;
   $('region').textContent = meta.title;
@@ -343,8 +343,27 @@ async function main() {
   window.addEventListener('resize', resize);
   resize();
 
-  status(`${meta.flights.toLocaleString('en')} flights shown (of ${meta.flights_in_region.toLocaleString('en')} in the region), `
-    + `${(meta.legs / 1e6).toFixed(1)} M legs`);
+  // the lists of legs already loaded, by source id; ?source=igc chooses the first one shown
+  const loadedLegs = new Map([[data.legs.source.id, data.legs]]);
+  const describe = (src) => status(`${src.flights.toLocaleString('en')} flights shown `
+    + `(of ${meta.flights_in_region.toLocaleString('en')} in the region), ${(src.legs / 1e6).toFixed(1)} M legs`);
+  const select = $('source');
+  for (const src of meta.sources) select.add(new Option(src.title, src.id));
+  select.value = data.legs.source.id;
+  select.disabled = meta.sources.length < 2;
+  select.addEventListener('change', async () => {
+    const src = meta.sources.find((s) => s.id === select.value);
+    try {
+      if (!loadedLegs.has(src.id)) loadedLegs.set(src.id, await loadLegs(`data/${region}`, src, status));
+    } catch (err) {
+      status(`Error: ${err.message}`);
+      return;
+    }
+    if (select.value !== src.id) return; // another source was chosen meanwhile
+    sim.setLegs(loadedLegs.get(src.id));
+    describe(src);
+  });
+  describe(data.legs.source);
 
   console.info('scene ready');
   let last = performance.now(), frames = 0, since = last, simMs = 0, total = 0;

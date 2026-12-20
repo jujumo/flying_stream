@@ -253,6 +253,7 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "clap",
+ "igcz",
  "rayon",
  "serde",
  "serde_json",
@@ -302,6 +303,14 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "bddab54b28b8a2c2c8b5c976a5a325b3f166910cf5b0f64f0a415e9317072a89"
 dependencies = [
  "typenum",
+]
+
+[[package]]
+name = "igcz"
+version = "0.3.2"
+source = "git+https://github.com/jujumo/igcz?rev=b66f7e308898e1fc08a10e377711cc3db87a14f3#b66f7e308898e1fc08a10e377711cc3db87a14f3"
+dependencies = [
+ "miniz_oxide",
 ]
 
 [[package]]
