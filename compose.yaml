@@ -1,0 +1,29 @@
+# flying_stream: `web` serves the viewer, `prep` (profile tools) prepares the data of a region.
+# Use through the Makefile.
+name: flying_stream
+
+services:
+  web:
+    image: caddy:2-alpine
+    container_name: flying_stream
+    restart: unless-stopped
+    ports:
+      - "${BIND:-0.0.0.0}:${PORT:-8090}:8090"
+    volumes:
+      - ./web:/srv/web:ro
+      - ./data:/srv/data:ro
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+
+  prep:
+    profiles: [tools]
+    build:
+      context: prep
+    image: flying-stream-prep
+    user: "${UID_GID:-1000:1000}"
+    volumes:
+      - ./regions.toml:/regions.toml:ro
+      - ./data:/data
+      - ${VLT_DIR:-../flying_corpus_private/corpus/volight}:/vlt:ro
+      - ${DEM_DIR:-../flying_corpus/corpus/copernicus_dem/tiles}:/dem:ro
+      - ${OSM_DIR:-../flying_corpus/corpus/osm/pois}:/osm:ro
+    entrypoint: ["flying-stream-prep", "--regions", "/regions.toml", "--vlt", "/vlt", "--dem", "/dem", "--osm", "/osm", "--out", "/data"]

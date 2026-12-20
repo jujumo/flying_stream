@@ -1,0 +1,20 @@
+[package]
+name = "flying-stream-prep"
+description = "Prepares the data of the flying_stream viewer from a corpus of Volight flights"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+anyhow = "1"
+clap = { version = "4", features = ["derive"] }
+rayon = "1"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tiff = "0.11"
+toml = "0.8"
+volight-core = { git = "https://github.com/jujumo/volight", rev = "d9dd347dd7b3d36a5cfa298f7fa46bcb1fd64823" }
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 1

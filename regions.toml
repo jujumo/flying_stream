@@ -1,0 +1,7 @@
+# Regions the viewer can be prepared for: bbox = [west, south, east, north] in degrees,
+# zmax = top of the scene in metres.
+
+[alpes_nord]
+title = "Northern Alps"
+bbox = [5.3, 44.8, 7.2, 46.4]
+zmax = 5000

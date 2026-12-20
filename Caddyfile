@@ -1,0 +1,22 @@
+# flying_stream: the static viewer and the data prepared by flying-stream-prep.
+:8090 {
+	encode {
+		zstd
+		gzip
+		match {
+			header Content-Type text/*
+			header Content-Type application/json*
+			header Content-Type application/javascript*
+			header Content-Type application/octet-stream*
+		}
+	}
+	header Cache-Control "no-cache"
+	handle /data/* {
+		root * /srv
+		file_server
+	}
+	handle {
+		root * /srv/web
+		file_server
+	}
+}

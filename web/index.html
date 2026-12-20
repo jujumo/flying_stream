@@ -1,0 +1,52 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>flying_stream</title>
+<link rel="stylesheet" href="style.css">
+<script type="importmap">
+{ "imports": { "three": "./vendor/three.module.min.js" } }
+</script>
+</head>
+<body>
+<canvas id="scene"></canvas>
+<div id="labels"></div>
+
+<aside id="panel">
+  <h1>flying_stream <span id="region"></span></h1>
+  <p id="status">Loading…</p>
+
+  <fieldset>
+    <legend>Particles follow</legend>
+    <label><input type="radio" name="mode" value="flights" checked> the flights</label>
+    <label><input type="radio" name="mode" value="flow"> the mean flow</label>
+    <label><input type="checkbox" id="spirals" checked> spirals in thermals</label>
+  </fieldset>
+
+  <fieldset>
+    <legend>Colour</legend>
+    <select id="colour">
+      <option value="0">Heading</option>
+      <option value="1">Altitude</option>
+      <option value="2">Vertical speed</option>
+      <option value="3">Local solar time</option>
+      <option value="4">Flights in the neighbourhood</option>
+    </select>
+    <canvas id="legend" width="240" height="64"></canvas>
+  </fieldset>
+
+  <fieldset id="sliders">
+    <legend>Settings</legend>
+  </fieldset>
+
+  <fieldset>
+    <legend>Scene</legend>
+    <label><input type="checkbox" id="names" checked> names</label>
+    <label><input type="checkbox" id="pause"> pause</label>
+  </fieldset>
+  <p id="stats"></p>
+</aside>
+<script type="module" src="main.js"></script>
+</body>
+</html>
