@@ -15,9 +15,9 @@ const settings = {
   speed: 250,
   lifetime: 1,
   trail: 0.2,
-  width: 0.5,
+  width: 1,
   opacity: 0.7,
-  damping: 0.1,
+  damping: 0.15,
   exaggeration: 1,
   brightness: 1,
 };
