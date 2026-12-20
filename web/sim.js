@@ -62,9 +62,9 @@ export class Particles {
     this.cur = 0;
     // settings
     this.n = 0;
-    this.speed = 200;     // flight seconds per second
-    this.lifetime = 6;    // seconds
-    this.trail = 0.5;     // duration of the trail, seconds
+    this.speed = 250;     // flight seconds per second
+    this.lifetime = 1;    // seconds
+    this.trail = 0.2;     // duration of the trail, seconds
     this.clock = 0;       // time since the last point of the trail
     // state
     const m = this.max;

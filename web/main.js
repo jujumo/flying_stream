@@ -12,13 +12,13 @@ const status = (text) => { $('status').textContent = text; };
 
 const settings = {
   particles: 100000,
-  speed: 200,
-  lifetime: 6,
-  trail: 0.5,
-  width: 1.5,
+  speed: 250,
+  lifetime: 1,
+  trail: 0.2,
+  width: 0.5,
   opacity: 0.4,
-  exaggeration: 2,
-  brightness: 0.55,
+  exaggeration: 1,
+  brightness: 1,
 };
 
 // name, min, max, step, unit shown after the value, log scale
