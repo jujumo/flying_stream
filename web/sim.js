@@ -2,14 +2,7 @@
 // follows its legs. Every frame the position of each particle is written in one layer of `hist`,
 // a ring of K layers that the renderer reads as the trail, and its colour attributes in `attr`.
 
-const TAU = 2 * Math.PI;
 const FLAG_CHAIN_START = 1;
-
-// Sine table: Math.sin and Math.cos would take most of the time of a step.
-const TABLE = 4096;
-const SIN = new Float32Array(TABLE);
-for (let i = 0; i < TABLE; i++) SIN[i] = Math.sin(i * TAU / TABLE);
-const TO_INDEX = TABLE / TAU;
 
 function upperBound(a, v, lo, hi) {
   while (lo < hi) {
@@ -73,7 +66,6 @@ export class Particles {
     this.lifetime = 6;    // seconds
     this.trail = 0.5;     // duration of the trail, seconds
     this.clock = 0;       // time since the last point of the trail
-    this.spirals = true;
     // state
     const m = this.max;
     this.age = new Float32Array(m).fill(1);
@@ -81,7 +73,7 @@ export class Particles {
     this.ticks = new Uint8Array(m);
     this.leg = new Int32Array(m);
     this.tl = new Float32Array(m);
-    // copy of the current leg of each particle (x, y, z, dx, dy, dz, dt, turns, radius, angle,
+    // copy of the current leg of each particle (x, y, z, dx, dy, dz, dt, three unused,
     // solar time, heading), so that the hot loop does not jump around the list of legs
     this.cache = new Float32Array(m * 12);
 
@@ -117,14 +109,13 @@ export class Particles {
     this.leg[p] = i;
     c[o] = i32[6 * i]; c[o + 1] = i32[6 * i + 1];
     c[o + 2] = i16[h + 4]; c[o + 3] = i16[h + 5]; c[o + 4] = i16[h + 6]; c[o + 5] = i16[h + 7];
-    c[o + 6] = i16[h + 8]; c[o + 7] = i16[h + 9];
-    c[o + 8] = u8[24 * i + 20]; c[o + 9] = u8[24 * i + 21] * (TAU / 256); c[o + 10] = u8[24 * i + 22] / 6;
+    c[o + 6] = i16[h + 8]; c[o + 10] = u8[24 * i + 22] / 6;
     c[o + 11] = fastAtan2(c[o + 4], c[o + 3]);
   }
 
   step(dt) {
     const { legs } = this.data;
-    const u8 = legs.u8, i16 = legs.i16, cache = this.cache, spirals = this.spirals;
+    const u8 = legs.u8, i16 = legs.i16, cache = this.cache;
     const dtf = dt * this.speed;
     // the head of the trail is rewritten at every step; a new point starts every trail / K seconds
     this.clock += dt;
@@ -185,17 +176,10 @@ export class Particles {
         }
       }
       tl[p] = t;
-      const dti = cache[o + 6], u = t / dti, turns = cache[o + 7];
+      const dti = cache[o + 6], u = t / dti;
       x = cache[o] + u * cache[o + 3]; y = cache[o + 1] + u * cache[o + 4]; z = cache[o + 2] + u * cache[o + 5];
       const vz = cache[o + 5] / dti, tod = cache[o + 10];
-      if (turns !== 0 && spirals) {
-        const a = cache[o + 9] + u * turns * (Math.PI / 2);
-        const r = cache[o + 8], k = (a * TO_INDEX) | 0;
-        x += r * SIN[(k + TABLE / 4) & (TABLE - 1)]; y += r * SIN[k & (TABLE - 1)];
-        heading = a + (turns > 0 ? Math.PI / 2 : -Math.PI / 2);
-      } else {
-        heading = cache[o + 11];
-      }
+      heading = cache[o + 11];
       if (fresh) { ticks[p] = 0; born++; } else if (advance && ticks[p] < kmax) ticks[p]++;
       const h = base + 4 * p, q = 4 * p;
       hist[h] = x; hist[h + 1] = y; hist[h + 2] = z; hist[h + 3] = ticks[p];

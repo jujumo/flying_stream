@@ -36,13 +36,12 @@ Other regions go in `regions.toml` (`make prep REGION=<name>`); options of the t
 ## The viewer
 
 - A particle is born at a random time of a random flight, follows its legs at an accelerated speed,
-  and dies after its lifetime or at the end of the flight. With *spirals in thermals* it circles
-  around the centre of the spiral legs with their radius and number of turns; without, it climbs
-  straight along the drifting centre.
+  and dies after its lifetime or at the end of the flight. In a thermal (spiral legs) it
+  climbs straight along the drifting centre: the circles are not drawn.
 - **Source**: the legs the particles follow. *Volight* is the whole sample; *IGC fixes* joins the
   original fixes of a smaller sample of flights, decoded from their IGCZ files, by straight legs;
   *Volight, flights of the IGC sample* shows the same flights over the same moments, to see what
-  the Volight legs change (the spirals box has no effect on IGC fixes, which already circle). The
+  the Volight legs change (the IGC fixes still circle in thermals). The
   first choice of a source downloads its file (about 200 MB for the IGC fixes).
 - **Colour**: heading, altitude, vertical speed, local solar time, number of
   flights in the neighbourhood (flights through the voxel, out of every flight of the region).
@@ -51,7 +50,7 @@ Other regions go in `regions.toml` (`make prep REGION=<name>`); options of the t
 - Mouse: left drag turns, right drag pans, wheel zooms towards the pointer.
 
 Every setting can be given in the address, as well as the region, the source, the colour and the view:
-`?region=alpes_nord&source=igc&colour=2&spirals=0&particles=50000&speed=100&view=-2,24,1.5,22,20,25`
+`?region=alpes_nord&source=igc&colour=2&particles=50000&speed=100&view=-2,24,1.5,22,20,25`
 (`view`: target east, north, up in km from the centre of the region, distance in km, azimuth and
 elevation in degrees).
 
@@ -70,7 +69,7 @@ little-endian.
   `theta` (angle of the glider around the centre at the start of the leg, 1/256 turn from east,
   counter-clockwise), `tod` (local solar time, units of 10 minutes), `flags` (`u8`; bit 0: the leg
   does not continue the previous one). Only the legs inside the scene are kept; RAW elements become
-  short segments. The legs of a random sample of the flights (`--max-flights`, 8000 by default:
+  short segments; the viewer does not use `turns`, `radius` and `theta`. The legs of a random sample of the flights (`--max-flights`, 8000 by default:
   about 90 MB) are written; the grid below uses every flight.
 - `legs_igc.bin`, `legs_volight_sample.bin` (only with `--igcz`): same layout, for a random sample
   of the flights of `legs.bin` (`--igc-flights`, 1000 by default). The first one joins the valid

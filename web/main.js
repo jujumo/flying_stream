@@ -294,7 +294,6 @@ async function main() {
   apply();
 
   if (params.has('colour')) $('colour').value = params.get('colour');
-  if (params.get('spirals') === '0') { $('spirals').checked = false; sim.spirals = false; }
   // ?view=x,y,z,distance,azimuth,elevation: target in km (east, north, up), distance in km, angles in degrees
   if (params.has('view')) {
     const [x, y, z, d, az, el] = params.get('view').split(',').map(Number);
@@ -302,7 +301,6 @@ async function main() {
     controls.target.set(x, z, -y);
     camera.position.set(x - d * Math.cos(e) * Math.sin(a), z + d * Math.sin(e), -y + d * Math.cos(e) * Math.cos(a));
   }
-  $('spirals').addEventListener('change', (e) => { sim.spirals = e.target.checked; });
   const colour = () => { tu.uColour.value = +$('colour').value; drawLegend(tu.uColour.value, data, trails.densityMax); };
   $('colour').addEventListener('change', colour);
   colour();
