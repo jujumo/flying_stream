@@ -46,7 +46,8 @@ Other regions go in `regions.toml` (`make prep REGION=<name>`); options of the t
 - **Colour**: heading, altitude, vertical speed, local solar time, number of
   flights in the neighbourhood (flights through the voxel, out of every flight of the region).
 - **Settings**: number of particles, speed (flight seconds per second), lifetime, trail length and
-  width, opacity, vertical exaggeration, relief brightness.
+  width, opacity, dense-zone damping (weakens the trails where many flights pass: 0 off, 1 opacity
+  inversely proportional to the number of flights above 8 per voxel), vertical exaggeration, relief brightness.
 - Mouse: left drag turns, right drag pans, wheel zooms towards the pointer.
 
 Every setting can be given in the address, as well as the region, the source, the colour and the view:

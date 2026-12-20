@@ -17,6 +17,7 @@ const settings = {
   trail: 0.2,
   width: 0.5,
   opacity: 0.4,
+  damping: 0,
   exaggeration: 1,
   brightness: 1,
 };
@@ -29,6 +30,7 @@ const sliders = [
   ['trail', 'Trail length', 0.1, 3, 0.1, ' s', false],
   ['width', 'Trail width', 0.5, 6, 0.1, ' px', false],
   ['opacity', 'Opacity', 0.05, 1, 0.05, '', false],
+  ['damping', 'Dense-zone damping', 0, 1.5, 0.05, '', false],
   ['exaggeration', 'Vertical exaggeration', 1, 5, 0.1, '×', false],
   ['brightness', 'Relief brightness', 0, 1.5, 0.05, '', false],
 ];
@@ -159,6 +161,7 @@ function makeTrails(data, sim, uniforms) {
       uColour: { value: 0 },
       uWidth: { value: settings.width },
       uOpacity: { value: settings.opacity },
+      uDamp: { value: settings.damping },
       uViewport: { value: new THREE.Vector2(1, 1) },
       uGridSize: { value: new THREE.Vector3(g.nx * g.cell, g.ny * g.cell, g.nz * g.cell_z) },
       uHalf: { value: new THREE.Vector2(data.meta.hw, data.meta.hh) },
@@ -287,6 +290,7 @@ async function main() {
     trails.mesh.geometry.instanceCount = sim.n;
     tu.uWidth.value = settings.width * renderer.getPixelRatio();
     tu.uOpacity.value = settings.opacity;
+    tu.uDamp.value = settings.damping;
     shared.uExag.value = settings.exaggeration;
     shared.uBright.value = settings.brightness;
   };

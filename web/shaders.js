@@ -90,6 +90,7 @@ uniform int uColour;
 uniform float uExag;
 uniform float uWidth;
 uniform float uOpacity;
+uniform float uDamp;
 uniform vec2 uViewport;
 uniform vec3 uGridSize;
 uniform vec2 uHalf;
@@ -138,6 +139,13 @@ void main() {
   else {
     vec3 uvw = vec3((p.xy + uHalf) / uGridSize.xy, p.z / uGridSize.z);
     colour = densityColour(texture(uDensity, uvw).r * 255.0 / uDensityMax);
+  }
+  if (uDamp > 0.0) {
+    // dense zones saturate: weaken the trail with the number of flights through the voxel
+    // (the density texture holds 16·log2(1 + flights)); 8 flights or fewer are left as they are
+    vec3 uvw = vec3((p.xy + uHalf) / uGridSize.xy, p.z / uGridSize.z);
+    float flights = exp2(texture(uDensity, uvw).r * 255.0 / 16.0) - 1.0;
+    alpha *= pow(min(1.0, 9.0 / (1.0 + flights)), uDamp);
   }
   vColour = vec4(colour, alpha);
   gl_Position = c0;
