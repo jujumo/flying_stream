@@ -1,5 +1,10 @@
 # flying_stream: data preparation and viewer, both in Docker.
 REGION ?= alpes_nord
+PORT ?= 8090
+BIND ?= 0.0.0.0
+# Name shown in the URL: this machine's name, or localhost when the server is bound to loopback only.
+HOST ?= $(if $(filter 127.%,$(BIND)),localhost,$(shell hostname -f 2>/dev/null || hostname))
+export PORT BIND
 PREP_ARGS ?=
 export UID_GID := $(shell id -u):$(shell id -g)
 
@@ -15,6 +20,7 @@ prep:
 up:
 	mkdir -p data
 	docker compose up -d web
+	@echo "Viewer: http://$(HOST):$(PORT)/"
 
 down:
 	docker compose down
