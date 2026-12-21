@@ -8,7 +8,7 @@ export PORT BIND
 PREP_ARGS ?=
 export UID_GID := $(shell id -u):$(shell id -g)
 
-.PHONY: prep up down logs test
+.PHONY: prep up down logs test archive
 
 # Prepare data/$(REGION)/ from the Volight and IGCZ corpora, the DEM tiles and the OSM layers
 # (VLT_DIR, IGCZ_DIR, DEM_DIR, OSM_DIR; see compose.yaml). Example: make prep PREP_ARGS="--max-flights 20000"
@@ -21,6 +21,14 @@ up:
 	mkdir -p data
 	docker compose up -d web
 	@echo "Viewer: http://$(HOST):$(PORT)/"
+
+# Self-contained image (viewer + data) saved to dist/flying_stream.tar.gz. On the server:
+#   docker load -i flying_stream.tar.gz && docker run -d --restart unless-stopped -p 8090:8090 flying-stream
+archive:
+	docker build -t flying-stream .
+	mkdir -p dist
+	docker save flying-stream | gzip > dist/flying_stream.tar.gz
+	@ls -lh dist/flying_stream.tar.gz
 
 down:
 	docker compose down
