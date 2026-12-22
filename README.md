@@ -30,8 +30,8 @@ here: put their paths in a local `.env` file (git-ignored, read by `docker compo
 |---|---|---|
 | `VLT_DIR` | `../third_party/volight` | third-party Volight flights, `<year>/<id>.vlt` |
 | `IGCZ_DIR` | `../third_party/igcz` | the same flights as lossless IGCZ files, `<year>/<id>.igcz` (for the comparison of sources) |
-| `DEM_DIR` | `../flying_corpus/corpus/copernicus_dem/tiles` | Copernicus DEM tiles (`flying_corpus fetch copernicus_dem`) |
-| `OSM_DIR` | `../flying_corpus/corpus/osm/pois` | `lakes.geojson`, `places.geojson`, `peaks.geojson` (`flying_corpus fetch osm`) |
+| `DEM_DIR` | `../flying_corpus/corpus/raw/copernicus_dem/tiles` | Copernicus DEM tiles (`flying_corpus fetch copernicus_dem`) |
+| `OSM_DIR` | `../flying_corpus/corpus/formatted/osm/pois` | `lakes.geojson`, `places.geojson`, `peaks.geojson` (`flying_corpus fetch osm`) |
 
 Other regions go in `regions.toml` (`make prep REGION=<name>`); options of the tool go in
 `PREP_ARGS`, for example `make prep PREP_ARGS="--max-flights 20000"` (`--help` lists them).
