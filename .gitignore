@@ -2,3 +2,4 @@
 target/
 .env
 dist/
+doc/stream.mp4
