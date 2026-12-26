@@ -25,6 +25,6 @@ services:
       - ./data:/data
       - ${VLT_DIR:-../third_party/volight}:/vlt:ro
       - ${IGCZ_DIR:-../third_party/igcz}:/igcz:ro
-      - ${DEM_DIR:-../flying_corpus/corpus/raw/copernicus_dem/tiles}:/dem:ro
-      - ${OSM_DIR:-../flying_corpus/corpus/formatted/osm/pois}:/osm:ro
+      - ${DEM_DIR:-../corpus/raw/copernicus_dem/tiles}:/dem:ro
+      - ${OSM_DIR:-../corpus/formatted/osm/pois}:/osm:ro
     entrypoint: ["flying-stream-prep", "--regions", "/regions.toml", "--vlt", "/vlt", "--igcz", "/igcz", "--dem", "/dem", "--osm", "/osm", "--out", "/data"]
