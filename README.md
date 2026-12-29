@@ -90,7 +90,7 @@ little-endian.
   fixes of the IGC file (decoded from IGCZ, at least `--igc-step` seconds apart, 1 by default) by
   straight legs, keeping only the moments covered by the Volight legs of the flight (no ground, no
   gap); the second one holds the Volight legs of the same flights.
-- `legs_ex<cell>.bin` (only with `--exemplars <cell>,…`; sources with `weighted: true` in
+- `legs_ex<cell>.bin`, `legs_ex<cell>x<height>.bin` (only with `--exemplars <cell>[x<height>],…`; sources with `weighted: true` in
   `meta.json`): same layout, but `radius` is the weight of the leg, `round(16 · log2(w))`, `w`
   being the number of flights the leg stands for. See *Exemplars*.
 - `density.bin`: one byte per voxel (`(iz * ny + iy) * nx + ix`), `round(16 · log2(1 + flights))`.
@@ -104,7 +104,8 @@ A random sample of the flights leaves the places with few flights empty, and mos
 repeat each other in the busy corridors. The exemplars are chosen by coverage instead, among every
 flight of the region, and stay real stretches of real flights: nothing is averaged.
 
-- Space is cut in bins: `cell` × `cell` horizontally, `200 m · sqrt(cell / 500)` high, 8 sectors of
+- Space is cut in bins: `cell` × `cell` horizontally, `200 m · sqrt(cell / 500)` high unless the
+  height is given (`--exemplars 200x400,1000x2000`: bins twice as high as wide), 8 sectors of
   heading, and one more class for the thermals and the vertical legs. Opposite directions and
   crossing corridors are never in the same bin.
 - In a bin crossed by `N` flights, the `round(sqrt(N) / 2)` flights (1 at least, 32 at most:

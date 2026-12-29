@@ -70,9 +70,10 @@ struct Args {
     #[arg(long, default_value_t = 100.0)]
     terrain_cell: f64,
     /// Also write exemplars: real stretches of flights chosen by coverage among every flight of the
-    /// region, with a weight, at each of these bin sizes (m, horizontal), e.g. `500,2000`.
+    /// region, with a weight, at each of these bin sizes: `<side>` or `<side>x<height>`, m, e.g.
+    /// `500,1000x2000`. The default height is `cell_z * sqrt(side / cell)`.
     #[arg(long, value_delimiter = ',')]
-    exemplars: Vec<f64>,
+    exemplars: Vec<BinSize>,
     /// Largest number of flights selected in one bin of the exemplars.
     #[arg(long, default_value_t = 32)]
     exemplar_quota: u32,
@@ -82,6 +83,43 @@ struct Args {
     /// Number of summits named in the scene.
     #[arg(long, default_value_t = 60)]
     peaks: usize,
+}
+
+/// Size of the bins of the exemplars, whole metres: `<side>` or `<side>x<height>`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+struct BinSize {
+    side: u32,
+    height: Option<u32>,
+}
+
+impl std::str::FromStr for BinSize {
+    type Err = String;
+    fn from_str(s: &str) -> Result<BinSize, String> {
+        let metres = |v: &str| match v.trim().parse::<u32>() {
+            Ok(n) if n > 0 => Ok(n),
+            _ => Err(format!("{v:?} is not a whole number of metres, 1 at least")),
+        };
+        Ok(match s.split_once('x') {
+            Some((side, height)) => BinSize {
+                side: metres(side)?,
+                height: Some(metres(height)?),
+            },
+            None => BinSize {
+                side: metres(s)?,
+                height: None,
+            },
+        })
+    }
+}
+
+impl BinSize {
+    /// Identifier of the source; its file is `legs_<id>.bin`.
+    fn id(&self) -> String {
+        match self.height {
+            Some(h) => format!("ex{}x{h}", self.side),
+            None => format!("ex{}", self.side),
+        }
+    }
 }
 
 #[derive(Serialize)]
@@ -285,11 +323,8 @@ fn main() -> Result<()> {
     }];
     drop(legs);
 
-    let mut cells: Vec<f64> = args.exemplars.iter().map(|c| c.round()).collect();
-    if cells.iter().any(|c| !c.is_finite() || *c < 1.0) {
-        return Err(anyhow!("--exemplars: the bin sizes are metres, 1 at least"));
-    }
-    cells.sort_by(|a, b| a.total_cmp(b));
+    let mut cells = args.exemplars.clone();
+    cells.sort_unstable();
     cells.dedup();
     // exemplars of an earlier run that this one does not write again
     for entry in fs::read_dir(&dir)? {
@@ -297,7 +332,7 @@ fn main() -> Result<()> {
         let name = path.file_name().unwrap().to_string_lossy().into_owned();
         let stale = name.starts_with("legs_ex")
             && name.ends_with(".bin")
-            && !cells.iter().any(|c| name == format!("legs_ex{c:.0}.bin"));
+            && !cells.iter().any(|c| name == format!("legs_{}.bin", c.id()));
         if stale {
             let _ = fs::remove_file(&path);
         }
@@ -310,11 +345,15 @@ fn main() -> Result<()> {
                 (name.to_string_lossy().into_owned(), legs.as_slice())
             })
             .collect();
-        for &cell in &cells {
+        for size in &cells {
+            let cell = size.side as f64;
+            let cell_z = size
+                .height
+                .map_or(args.cell_z * (cell / args.cell).sqrt(), |h| h as f64);
             let t1 = Instant::now();
             let params = exemplars::Params {
                 cell,
-                cell_z: args.cell_z * (cell / args.cell).sqrt(),
+                cell_z,
                 quota_cap: args.exemplar_quota,
                 close: 60.0,
                 min_run: args.exemplar_run,
@@ -336,11 +375,11 @@ fn main() -> Result<()> {
                 100.0 * s.seconds_weighted / s.seconds_all,
                 t1.elapsed().as_secs_f64()
             );
-            let file = format!("legs_ex{cell:.0}.bin");
+            let file = format!("legs_{}.bin", size.id());
             write(&dir, &file, &legs::to_bytes(&legs))?;
             sources.push(Source {
-                id: format!("ex{cell:.0}"),
-                title: format!("Exemplars of every flight, {cell:.0} m bins"),
+                id: size.id(),
+                title: format!("Exemplars, bins {cell:.0} × {cell:.0} × {cell_z:.0} m"),
                 file,
                 flights: s.flights,
                 legs: legs.len(),
@@ -473,6 +512,17 @@ fn main() -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn bin_sizes() {
+        let a: BinSize = "500".parse().unwrap();
+        let b: BinSize = "200x400".parse().unwrap();
+        assert_eq!((a.side, a.height, a.id()), (500, None, "ex500".into()));
+        assert_eq!((b.side, b.height, b.id()), (200, Some(400), "ex200x400".into()));
+        for bad in ["0", "200x0", "-5", "x400", "200x", "1.5", ""] {
+            assert!(bad.parse::<BinSize>().is_err(), "{bad}");
+        }
+    }
 
     #[test]
     fn sample_is_sorted_and_reproducible() {
