@@ -2,6 +2,7 @@
 //! crossing it (and, to compare, the original fixes of a sample of them, read from IGCZ files), their density on a grid of voxels, the relief, the lakes and the names.
 //! The files are described in the README.
 
+mod exemplars;
 mod frame;
 mod grid;
 mod legs;
@@ -68,6 +69,16 @@ struct Args {
     /// Step of the relief raster, m.
     #[arg(long, default_value_t = 100.0)]
     terrain_cell: f64,
+    /// Also write exemplars: real stretches of flights chosen by coverage among every flight of the
+    /// region, with a weight, at each of these bin sizes (m, horizontal), e.g. `500,2000`.
+    #[arg(long, value_delimiter = ',')]
+    exemplars: Vec<f64>,
+    /// Largest number of flights selected in one bin of the exemplars.
+    #[arg(long, default_value_t = 32)]
+    exemplar_quota: u32,
+    /// Shortest run of exemplar legs, s (shorter ones are extended along their flight).
+    #[arg(long, default_value_t = 240.0)]
+    exemplar_run: f64,
     /// Number of summits named in the scene.
     #[arg(long, default_value_t = 60)]
     peaks: usize,
@@ -98,11 +109,13 @@ struct Meta {
 
 #[derive(Serialize)]
 struct Source {
-    id: &'static str,
+    id: String,
     title: String,
-    file: &'static str,
+    file: String,
     flights: usize,
     legs: usize,
+    /// The `radius` byte of the legs is a weight: the flights a leg stands for.
+    weighted: bool,
 }
 
 #[derive(Serialize)]
@@ -263,13 +276,78 @@ fn main() -> Result<()> {
     write(&dir, "legs.bin", &legs::to_bytes(&legs))?;
     write(&dir, "density.bin", &grid::density_bytes(&density))?;
     let mut sources = vec![Source {
-        id: "volight",
+        id: "volight".into(),
         title: "Volight".into(),
-        file: "legs.bin",
+        file: "legs.bin".into(),
         flights: kept.len(),
         legs: legs.len(),
+        weighted: false,
     }];
     drop(legs);
+
+    let mut cells: Vec<f64> = args.exemplars.iter().map(|c| c.round()).collect();
+    if cells.iter().any(|c| !c.is_finite() || *c < 1.0) {
+        return Err(anyhow!("--exemplars: the bin sizes are metres, 1 at least"));
+    }
+    cells.sort_by(|a, b| a.total_cmp(b));
+    cells.dedup();
+    // exemplars of an earlier run that this one does not write again
+    for entry in fs::read_dir(&dir)? {
+        let path = entry?.path();
+        let name = path.file_name().unwrap().to_string_lossy().into_owned();
+        let stale = name.starts_with("legs_ex")
+            && name.ends_with(".bin")
+            && !cells.iter().any(|c| name == format!("legs_ex{c:.0}.bin"));
+        if stale {
+            let _ = fs::remove_file(&path);
+        }
+    }
+    if !cells.is_empty() {
+        let named: Vec<(String, &[Leg])> = flights
+            .iter()
+            .map(|(path, legs)| {
+                let name = path.strip_prefix(&args.vlt).unwrap_or(path);
+                (name.to_string_lossy().into_owned(), legs.as_slice())
+            })
+            .collect();
+        for &cell in &cells {
+            let t1 = Instant::now();
+            let params = exemplars::Params {
+                cell,
+                cell_z: args.cell_z * (cell / args.cell).sqrt(),
+                quota_cap: args.exemplar_quota,
+                close: 60.0,
+                min_run: args.exemplar_run,
+                smooth: 60.0,
+                seed: args.seed,
+            };
+            let (legs, s) = exemplars::select(&named, &frame, &params);
+            eprintln!(
+                "exemplars {cell:.0} x {:.0} m: {} bins, {} flights, {} runs (median {:.0} s), {} legs, \
+                 {:.1} % of the flight time, weights up to {:.0}, weighted time {:.1} % ({:.1} s)",
+                params.cell_z,
+                s.bins,
+                s.flights,
+                s.runs,
+                s.run_median,
+                legs.len(),
+                100.0 * s.seconds / s.seconds_all,
+                s.weight_max,
+                100.0 * s.seconds_weighted / s.seconds_all,
+                t1.elapsed().as_secs_f64()
+            );
+            let file = format!("legs_ex{cell:.0}.bin");
+            write(&dir, &file, &legs::to_bytes(&legs))?;
+            sources.push(Source {
+                id: format!("ex{cell:.0}"),
+                title: format!("Exemplars of every flight, {cell:.0} m bins"),
+                file,
+                flights: s.flights,
+                legs: legs.len(),
+                weighted: true,
+            });
+        }
+    }
 
     if let Some(igcz_dir) = &args.igcz {
         let sub = sample(kept.len(), args.igc_flights, args.seed.wrapping_add(1));
@@ -302,18 +380,20 @@ fn main() -> Result<()> {
         write(&dir, "legs_volight_sample.bin", &legs::to_bytes(&a))?;
         write(&dir, "legs_igc.bin", &legs::to_bytes(&b))?;
         sources.push(Source {
-            id: "volight_sample",
+            id: "volight_sample".into(),
             title: "Volight, flights of the IGC sample".into(),
-            file: "legs_volight_sample.bin",
+            file: "legs_volight_sample.bin".into(),
             flights: n,
             legs: a.len(),
+            weighted: false,
         });
         sources.push(Source {
-            id: "igc",
+            id: "igc".into(),
             title: "IGC fixes (from IGCZ)".into(),
-            file: "legs_igc.bin",
+            file: "legs_igc.bin".into(),
             flights: n,
             legs: b.len(),
+            weighted: false,
         });
     } else {
         for name in ["legs_volight_sample.bin", "legs_igc.bin"] {

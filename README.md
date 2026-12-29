@@ -34,7 +34,8 @@ here: put their paths in a local `.env` file (git-ignored, read by `docker compo
 | `OSM_DIR` | `../corpus/formatted/osm/pois` | `lakes.geojson`, `places.geojson`, `peaks.geojson` (`flying_corpus fetch osm`) |
 
 Other regions go in `regions.toml` (`make prep REGION=<name>`); options of the tool go in
-`PREP_ARGS`, for example `make prep PREP_ARGS="--max-flights 20000"` (`--help` lists them).
+`PREP_ARGS`, for example `make prep PREP_ARGS="--max-flights 20000"` (`--help` lists them);
+`make prep PREP_ARGS="--exemplars 500,2000,8000"` also writes the exemplars (below).
 `PORT` and `BIND` change where `make up` listens. The server has no authentication.
 
 ## The viewer
@@ -47,6 +48,14 @@ Other regions go in `regions.toml` (`make prep REGION=<name>`); options of the t
   *Volight, flights of the IGC sample* shows the same flights over the same moments, to see what
   the Volight legs change (the IGC fixes still circle in thermals). The
   first choice of a source downloads its file (about 200 MB for the IGC fixes).
+  *Exemplars of every flight* (prototype, with `--exemplars`) shows every flight of the region
+  through a few of them: see below.
+- **Balance** (exemplars only): how the traffic of a leg, the `w` flights it stands for, is shown.
+  A particle is born on a leg with a probability proportional to `duration · w^balance` and is
+  drawn `w^(1 − balance)` times heavier (wider and brighter, up to four times each: a trail
+  shows 16 times the traffic of a light one at most). 1 puts the
+  particles where the flights are, as the full corpus would; 0 spreads them evenly over the
+  exemplars, so that the valleys with few flights show, and the busy ones have thick trails.
 - **Colour**: heading, altitude, vertical speed, local solar time, number of
   flights in the neighbourhood (flights through the voxel, out of every flight of the region).
 - **Settings**: number of particles, speed (flight seconds per second), lifetime, trail length and
@@ -81,10 +90,37 @@ little-endian.
   fixes of the IGC file (decoded from IGCZ, at least `--igc-step` seconds apart, 1 by default) by
   straight legs, keeping only the moments covered by the Volight legs of the flight (no ground, no
   gap); the second one holds the Volight legs of the same flights.
+- `legs_ex<cell>.bin` (only with `--exemplars <cell>,…`; sources with `weighted: true` in
+  `meta.json`): same layout, but `radius` is the weight of the leg, `round(16 · log2(w))`, `w`
+  being the number of flights the leg stands for. See *Exemplars*.
 - `density.bin`: one byte per voxel (`(iz * ny + iy) * nx + ix`), `round(16 · log2(1 + flights))`.
 - `terrain.bin`: elevation raster, `i16` metres, `w · h` nodes from the south-west corner, row by row.
 - `water.bin`: one byte per node of the same raster, 255 inside a lake.
 - `labels.json`: names (cities, towns, then the highest summits) with their position in the frame.
+
+## Exemplars (prototype)
+
+A random sample of the flights leaves the places with few flights empty, and most of its legs
+repeat each other in the busy corridors. The exemplars are chosen by coverage instead, among every
+flight of the region, and stay real stretches of real flights: nothing is averaged.
+
+- Space is cut in bins: `cell` × `cell` horizontally, `200 m · sqrt(cell / 500)` high, 8 sectors of
+  heading, and one more class for the thermals and the vertical legs. Opposite directions and
+  crossing corridors are never in the same bin.
+- In a bin crossed by `N` flights, the `round(sqrt(N) / 2)` flights (1 at least, 32 at most:
+  `--exemplar-quota`) with the smallest hash of their name are selected. The hash does not depend
+  on the bin size nor on the other flights: the same flights are favoured at every level.
+- A flight keeps its legs in the bins where it is selected, the holes shorter than 60 s between
+  them, and enough legs around a short run to make it last 240 s (`--exemplar-run`) when the
+  flight goes on that long without a hole, so that a trail has somewhere to go. Every occupied bin
+  keeps at least one flight.
+- A kept leg weighs `w = T / K`: the flight time of every flight in its bin, over the flight time
+  kept there. The kept legs of a bin, weighted, last as long as every flight that went through it.
+  The weight is smoothed over ± 60 s along the run.
+
+Over the northern Alps (91,818 flights, 39 M legs): 7.2 M legs at 500 m (18 % of the flight
+time), 1.9 M at 2 km, 0.5 M at 8 km. The levels are separate sources for now: the viewer does not
+switch between them with the distance, and nothing is tiled.
 
 ## How it is drawn
 
@@ -92,7 +128,7 @@ The simulation runs on the CPU (`web/sim.js`): every frame it writes the positio
 in one layer of a float texture array used as a ring of 16 layers; only that layer is uploaded. A
 trail is a ribbon of 16 points read from the ring in the vertex shader (`web/shaders.js`), drawn
 once per particle with instancing and additive blending, and hidden behind the relief by the depth
-test. The relief is a grid displaced by the elevation texture, shaded from its slope.
+test. A particle that reaches the end of its legs stops there while its trail fades out. The relief is a grid displaced by the elevation texture, shaded from its slope.
 
 About 6 ms of simulation per frame for 150,000 particles on a laptop CPU; the particle textures hold
 262,144 particles at most.

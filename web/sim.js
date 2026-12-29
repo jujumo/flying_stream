@@ -1,8 +1,16 @@
 // Particle simulation, on the CPU: a particle is born at a random time of a random flight and
 // follows its legs. Every frame the position of each particle is written in one layer of `hist`,
 // a ring of K layers that the renderer reads as the trail, and its colour attributes in `attr`.
+//
+// A weighted list of legs (exemplars) gives each leg the number of flights it stands for, w. With
+// the balance g, a particle is born on a leg with a probability proportional to dt · w^g and is
+// drawn with the mass w^(1-g): g = 1 puts the particles where the flights are, g = 0 spreads them
+// evenly over the exemplars and shows the traffic by the size of the trails only.
 
 const FLAG_CHAIN_START = 1;
+// A particle that reaches the end of its legs stops there and fades out over FADE seconds: the
+// renderer fades a trail over the last fifth of its life.
+const FADE = 0.15;
 
 function upperBound(a, v, lo, hi) {
   while (lo < hi) {
@@ -65,6 +73,7 @@ export class Particles {
     this.speed = 250;     // flight seconds per second
     this.lifetime = 1;    // seconds
     this.trail = 0.2;     // duration of the trail, seconds
+    this.balance = 0.5;   // share of the weight of a leg shown by the number of particles
     this.clock = 0;       // time since the last point of the trail
     // state
     const m = this.max;
@@ -73,7 +82,11 @@ export class Particles {
     this.ticks = new Uint8Array(m);
     this.leg = new Int32Array(m);
     this.tl = new Float32Array(m);
-    // copy of the current leg of each particle (x, y, z, dx, dy, dz, dt, three unused,
+    this.dead = new Uint8Array(m); // stopped at the end of its legs, fading out
+    // by weight byte (16 · log2 w): w^balance, and the mass w^(1 - balance) as 16 · log2
+    this.spawnWeight = new Float64Array(256).fill(1);
+    this.massCode = new Uint8Array(256);
+    // copy of the current leg of each particle (x, y, z, dx, dy, dz, dt, mass code, two unused,
     // solar time, heading), so that the hot loop does not jump around the list of legs
     this.cache = new Float32Array(m * 12);
 
@@ -83,13 +96,32 @@ export class Particles {
   // Follow another list of legs; every particle is born again.
   setLegs(legs) {
     this.data.legs = legs;
-    // cumulative duration of the legs, to draw one at random
-    const cumLegs = new Float64Array(legs.n);
-    let sum = 0;
-    for (let i = 0; i < legs.n; i++) { sum += legs.i16[12 * i + 8]; cumLegs[i] = sum; }
-    this.legSampler = new Sampler(cumLegs);
-    this.meanDt = sum / Math.max(legs.n, 1); // mean duration of a leg, s
+    this.weighted = !!(legs.source && legs.source.weighted);
+    this.setBalance(this.balance);
     this.reset();
+  }
+
+  // Share of the weight of a leg shown by the number of particles (the rest by their size).
+  setBalance(g) {
+    const legs = this.data.legs;
+    this.balance = g;
+    for (let b = 0; b < 256; b++) {
+      this.spawnWeight[b] = this.weighted ? 2 ** (b / 16 * g) : 1;
+      this.massCode[b] = this.weighted ? Math.max(0, Math.min(255, Math.round(b * (1 - g)))) : 0;
+    }
+    // cumulative weighted duration of the legs, to draw one at random
+    const cumLegs = this.cumLegs && this.cumLegs.length === legs.n ? this.cumLegs : new Float64Array(legs.n);
+    const sw = this.spawnWeight, weighted = this.weighted;
+    let sum = 0, seconds = 0;
+    for (let i = 0; i < legs.n; i++) {
+      const dt = legs.i16[12 * i + 8];
+      seconds += dt;
+      sum += weighted ? dt * sw[legs.u8[24 * i + 20]] : dt;
+      cumLegs[i] = sum;
+    }
+    this.cumLegs = cumLegs;
+    this.legSampler = new Sampler(cumLegs);
+    this.meanDt = seconds / Math.max(legs.n, 1); // mean duration of a leg, s
   }
 
   // Forget every particle: they are all born again at the next step.
@@ -100,7 +132,10 @@ export class Particles {
 
   spawnFlight(p) {
     const i = this.legSampler.draw();
-    this.tl[p] = Math.min(this.legSampler.rest, this.data.legs.i16[12 * i + 8] - 0.001);
+    const legs = this.data.legs;
+    const w = this.weighted ? this.spawnWeight[legs.u8[24 * i + 20]] : 1;
+    this.tl[p] = Math.min(this.legSampler.rest / w, legs.i16[12 * i + 8] - 0.001);
+    this.dead[p] = 0;
     this.enterLeg(p, i);
   }
 
@@ -109,7 +144,7 @@ export class Particles {
     this.leg[p] = i;
     c[o] = i32[6 * i]; c[o + 1] = i32[6 * i + 1];
     c[o + 2] = i16[h + 4]; c[o + 3] = i16[h + 5]; c[o + 4] = i16[h + 6]; c[o + 5] = i16[h + 7];
-    c[o + 6] = i16[h + 8]; c[o + 10] = u8[24 * i + 22] / 6;
+    c[o + 6] = i16[h + 8]; c[o + 7] = this.massCode[u8[24 * i + 20]]; c[o + 10] = u8[24 * i + 22] / 6;
     c[o + 11] = fastAtan2(c[o + 4], c[o + 3]);
   }
 
@@ -126,7 +161,7 @@ export class Particles {
     const kmax = this.K - 1;
     const nLegs = legs.n, n = this.n, lifetime = this.lifetime;
     // typed arrays in locals: the loop below is the hot path
-    const { age, life, ticks, leg, tl } = this;
+    const { age, life, ticks, leg, tl, dead } = this;
     let born = 0;
 
     // Legs of one second (IGC fixes) send almost every particle to a new leg at every step, in a
@@ -154,7 +189,7 @@ export class Particles {
       }
       let x, y, z, heading;
       const o = 12 * p;
-      let t = tl[p] + (fresh ? 0 : dtf);
+      let t = tl[p] + (fresh || dead[p] ? 0 : dtf);
       if (t >= cache[o + 6]) {
         // walk the legs reading only their duration, and copy the one the particle ends in
         let i = leg[p], d = cache[o + 6], guard = 0;
@@ -166,11 +201,22 @@ export class Particles {
           if (t < d) break;
         }
         if (i < 0) {
-          // end of the flight, or of its part inside the region: born again elsewhere
-          age[p] = 0;
-          this.spawnFlight(p);
-          t = tl[p];
-          fresh = true;
+          // end of the flight, of its part inside the region or of a run of exemplar legs: the
+          // particle stops there and its trail fades out, then it is born again elsewhere
+          const r = age[p] / life[p];
+          if (r < 0.1) {
+            // still fading in: nothing to fade out
+            age[p] = 0;
+            this.spawnFlight(p);
+            t = tl[p];
+            fresh = true;
+          } else {
+            // the rest of its life is the fade-out, FADE seconds at most
+            dead[p] = 1;
+            t = cache[o + 6] * 0.9999;
+            life[p] = 5 * FADE;
+            age[p] = Math.max(r, 0.8) * life[p];
+          }
         } else {
           this.enterLeg(p, i);
         }
@@ -182,7 +228,8 @@ export class Particles {
       heading = cache[o + 11];
       if (fresh) { ticks[p] = 0; born++; } else if (advance && ticks[p] < kmax) ticks[p]++;
       const h = base + 4 * p, q = 4 * p;
-      hist[h] = x; hist[h + 1] = y; hist[h + 2] = z; hist[h + 3] = ticks[p];
+      // fourth channel: points of the trail so far, and the mass code of the particle
+      hist[h] = x; hist[h + 1] = y; hist[h + 2] = z; hist[h + 3] = ticks[p] + 64 * cache[o + 7];
       attr[q] = vz; attr[q + 1] = tod; attr[q + 2] = heading; attr[q + 3] = age[p] / life[p];
     }
     this.touched = touched; // keeps the reads above alive

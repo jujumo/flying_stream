@@ -110,7 +110,14 @@ vec4 project(vec3 p) {
 
 void main() {
   ivec2 tc = ivec2(gl_InstanceID % uW, gl_InstanceID / uW);
-  int ticks = int(texelFetch(uHist, ivec3(tc, uHead), 0).w + 0.5);
+  // ticks + 64 · mass code; the mass (flights a particle stands for, beyond those shown by the
+  // number of particles) is 2^(code / 16)
+  float packed = texelFetch(uHist, ivec3(tc, uHead), 0).w + 0.5;
+  float code = floor(packed / 64.0);
+  int ticks = int(packed - 64.0 * code);
+  float mass = exp2(code / 16.0);
+  // a heavy trail is wider and brighter, up to four times each
+  float wide = min(4.0, sqrt(mass));
   // the points older than the birth of the particle collapse on its first point
   int k = min(int(aK + 0.5), ticks);
   int kn = k < ticks ? k + 1 : k - 1;
@@ -126,9 +133,10 @@ void main() {
     if (c1.w > 0.0 && len > 1e-4) {
       vec2 normal = vec2(-d.y, d.x) / len;
       float t = aK / float(uK - 1);
-      c0.xy += normal * aSide * uWidth * (1.0 - 0.6 * t) / uViewport * c0.w;
+      c0.xy += normal * aSide * uWidth * wide * (1.0 - 0.6 * t) / uViewport * c0.w;
       float life = attr.w;
       alpha = uOpacity * pow(1.0 - t, 1.5) * smoothstep(0.0, 0.1, life) * (1.0 - smoothstep(0.8, 1.0, life));
+      alpha *= min(4.0, mass / wide);
     }
   }
   vec3 colour;

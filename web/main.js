@@ -18,6 +18,7 @@ const settings = {
   width: 1,
   opacity: 0.7,
   damping: 0.15,
+  balance: 0.5,
   exaggeration: 1,
   brightness: 1,
 };
@@ -31,6 +32,7 @@ const sliders = [
   ['width', 'Trail width', 0.5, 6, 0.1, ' px', false],
   ['opacity', 'Opacity', 0.05, 1, 0.05, '', false],
   ['damping', 'Dense-zone damping', 0, 1.5, 0.05, '', false],
+  ['balance', 'Balance (0 even, 1 as flown)', 0, 1, 0.05, '', false],
   ['exaggeration', 'Vertical exaggeration', 1, 5, 0.1, '×', false],
   ['brightness', 'Relief brightness', 0, 1.5, 0.05, '', false],
 ];
@@ -287,6 +289,8 @@ async function main() {
     sim.speed = settings.speed;
     sim.lifetime = settings.lifetime;
     sim.trail = settings.trail;
+    settings.balance = Math.min(1, Math.max(0, settings.balance));
+    if (sim.balance !== settings.balance) sim.setBalance(settings.balance);
     trails.mesh.geometry.instanceCount = sim.n;
     tu.uWidth.value = settings.width * renderer.getPixelRatio();
     tu.uOpacity.value = settings.opacity;
@@ -348,7 +352,9 @@ async function main() {
   // the lists of legs already loaded, by source id; ?source=igc chooses the first one shown
   const loadedLegs = new Map([[data.legs.source.id, data.legs]]);
   const describe = (src) => status(`${src.flights.toLocaleString('en')} flights shown `
-    + `(of ${meta.flights_in_region.toLocaleString('en')} in the region), ${(src.legs / 1e6).toFixed(1)} M legs`);
+    + (src.weighted ? `for the ${meta.flights_in_region.toLocaleString('en')} of the region`
+      : `(of ${meta.flights_in_region.toLocaleString('en')} in the region)`)
+    + `, ${(src.legs / 1e6).toFixed(1)} M legs`);
   const select = $('source');
   for (const src of meta.sources) select.add(new Option(src.title, src.id));
   select.value = data.legs.source.id;

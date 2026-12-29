@@ -3,7 +3,8 @@
 flying_stream: 3D viewer of a corpus of Volight flights as particles (README.md).
 
 - `prep/`: Rust, `flying-stream-prep`; modules `frame` (region frame, voxel grid), `legs` (legs of a
-  flight in the frame, `legs.bin`), `grid` (density), `terrain` (DEM, lakes, names).
+  flight in the frame, `legs.bin`), `exemplars` (weighted stretches chosen by coverage,
+  `legs_ex<cell>.bin`), `grid` (density), `terrain` (DEM, lakes, names).
   `volight-core` and `igcz` (decoding of the IGCZ files, for the comparison of sources) are git
   dependencies pinned to a revision.
 - `web/`: static page, no build step. `sim.js` (CPU simulation, also runs in Node), `shaders.js`,
